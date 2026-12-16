@@ -6,6 +6,16 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ask John Roderick</title>
+    <script>
+      // Apply the saved theme before first paint (see src/theme/theme.ts).
+      try {
+        var t = localStorage.getItem('ajr-theme')
+        document.documentElement.dataset.theme =
+          t === 'sweater' ? 'sweater' : 'phosphor'
+      } catch (e) {
+        document.documentElement.dataset.theme = 'phosphor'
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

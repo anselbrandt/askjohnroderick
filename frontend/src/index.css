@@ -1,9 +1,68 @@
-:root {
+/*
+ * Every colour on the site comes from these variables, so a theme is just a
+ * different set of values on <html data-theme>. Colours used with varying
+ * alpha are stored as bare RGB channels: rgb(var(--x-rgb) / 0.3).
+ */
+:root,
+:root[data-theme='phosphor'] {
   /* Sampled from john_roderick.jpg - phosphor green, hue ~148deg */
   --ajr-glow: #54de94;
+  --ajr-glow-rgb: 84 222 148;
   --ajr-phosphor: #27f276;
+  --ajr-phosphor-rgb: 39 242 118;
   --ajr-deep: #116137;
+  --ajr-deep-rgb: 17 97 55;
   --ajr-text: #d6ffe8;
+  --ajr-text-rgb: 214 255 232;
+  --ajr-glass-top-rgb: 6 26 17;
+  --ajr-glass-bottom-rgb: 3 14 9;
+  --ajr-field-rgb: 0 0 0;
+  --ajr-page: black;
+
+  --ajr-error: #ff9b9b;
+  --ajr-error-rgb: 255 155 155;
+  --ajr-ok: var(--ajr-phosphor);
+  --ajr-warn: #f5b642;
+  --ajr-down: #ff5f56;
+  --ajr-down-text-rgb: 255 149 143;
+
+  /* The CRT portrait is black at the edges, so labels need no help there. */
+  --ajr-label-shadow: none;
+  --ajr-scrim: none;
+
+  color-scheme: dark;
+}
+
+/*
+ * Sampled from john_roderick_sweater.jpg: the amber string lights for the
+ * accents, the cream wool for text, the slate-and-charcoal dusk behind him
+ * for the glass. Status dots keep their meaning - the "ok" green is the sage
+ * of the trees, so it still reads as healthy without turning neon.
+ */
+:root[data-theme='sweater'] {
+  --ajr-glow: #f6b26b;
+  --ajr-glow-rgb: 246 178 107;
+  --ajr-phosphor: #fb9626;
+  --ajr-phosphor-rgb: 251 150 38;
+  --ajr-deep: #6b4226;
+  --ajr-deep-rgb: 107 66 38;
+  --ajr-text: #f4efe2;
+  --ajr-text-rgb: 244 239 226;
+  --ajr-glass-top-rgb: 40 38 35;
+  --ajr-glass-bottom-rgb: 22 21 19;
+  --ajr-field-rgb: 14 13 12;
+  --ajr-page: #161513;
+
+  --ajr-error: #ffa58a;
+  --ajr-error-rgb: 255 165 138;
+  --ajr-ok: #a9cf8a;
+  --ajr-warn: #ffd36e;
+  --ajr-down: #ff6a4d;
+  --ajr-down-text-rgb: 255 170 150;
+
+  /* A photo has bright sky behind the corner controls; shade them. */
+  --ajr-label-shadow: 0 1px 3px rgb(0 0 0 / 0.75), 0 0 10px rgb(0 0 0 / 0.45);
+  --ajr-scrim: linear-gradient(to bottom, rgb(0 0 0 / 0.45), transparent 22%);
 }
 
 html,
@@ -11,7 +70,8 @@ body {
   margin: 0;
   width: 100%;
   height: 100%;
-  background: black;
+  background: var(--ajr-page);
+  transition: background-color 400ms ease;
 }
 
 body {
@@ -29,6 +89,11 @@ body {
   height: 100%;
 }
 
+/*
+ * Both portraits stack and crossfade. The CRT one is letterboxed on black, as
+ * it always was; the photo fills the screen instead, anchored high so his
+ * face clears the chat panel docked at the bottom.
+ */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -36,4 +101,55 @@ body {
   height: 100vh;
   object-fit: contain;
   display: block;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.backdrop[data-active='true'] {
+  opacity: 1;
+}
+
+/* His face sits right of centre in the square photo; keep it in frame when a
+ * tall screen crops the sides. */
+.backdrop[data-theme='sweater'] {
+  object-fit: cover;
+  object-position: 60% 20%;
+}
+
+/*
+ * The photo is a 1080px square. On a wide screen, filling the width would
+ * crop off the top of his head and upscale it soft, so show all of it and
+ * fill the sides with a blurred, darkened copy - the photo's own version of
+ * the CRT portrait's black letterbox.
+ */
+.backdrop-fill {
+  display: none;
+}
+
+@media (min-aspect-ratio: 6/5) {
+  .backdrop[data-theme='sweater'] {
+    object-fit: contain;
+  }
+
+  .backdrop-fill {
+    display: block;
+    object-fit: cover;
+    filter: blur(40px) brightness(0.55) saturate(1.2);
+    transform: scale(1.1);
+  }
+}
+
+.backdrop-scrim {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: var(--ajr-scrim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  html,
+  body {
+    transition: none;
+  }
 }
