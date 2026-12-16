@@ -4,7 +4,7 @@ export type Theme = 'phosphor' | 'sweater'
 
 export const THEMES: Record<Theme, { image: string; label: string }> = {
   phosphor: { image: '/john_roderick.jpg', label: 'Phosphor' },
-  sweater: { image: '/john_roderick_sweater.jpg', label: 'Sweater' },
+  sweater: { image: '/john_roderick_sweater_wide.jpg', label: 'Sweater' },
 }
 
 // Must match the inline script in index.html, which applies the saved theme

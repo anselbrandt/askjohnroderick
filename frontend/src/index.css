@@ -109,34 +109,14 @@ body {
   opacity: 1;
 }
 
-/* His face sits right of centre in the square photo; keep it in frame when a
- * tall screen crops the sides. */
+/*
+ * The sweater photo is outpainted from a 1080px square to 2560x1080 (21:9),
+ * so it fills any landscape screen without cropping his head. Tall screens
+ * crop the sides; his face sits just right of centre.
+ */
 .backdrop[data-theme='sweater'] {
   object-fit: cover;
-  object-position: 60% 20%;
-}
-
-/*
- * The photo is a 1080px square. On a wide screen, filling the width would
- * crop off the top of his head and upscale it soft, so show all of it and
- * fill the sides with a blurred, darkened copy - the photo's own version of
- * the CRT portrait's black letterbox.
- */
-.backdrop-fill {
-  display: none;
-}
-
-@media (min-aspect-ratio: 6/5) {
-  .backdrop[data-theme='sweater'] {
-    object-fit: contain;
-  }
-
-  .backdrop-fill {
-    display: block;
-    object-fit: cover;
-    filter: blur(40px) brightness(0.55) saturate(1.2);
-    transform: scale(1.1);
-  }
+  object-position: 52% 20%;
 }
 
 .backdrop-scrim {

@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { Chat } from './chat/Chat'
 import { Compare } from './compare/Compare'
 import { Health } from './health/Health'
@@ -26,23 +26,14 @@ function App() {
   return (
     <>
       {[...shown].map((name) => (
-        <Fragment key={name}>
-          {name === 'sweater' && (
-            <img
-              className="backdrop backdrop-fill"
-              src={THEMES[name].image}
-              alt=""
-              data-active={name === theme}
-            />
-          )}
-          <img
-            className="backdrop"
-            src={THEMES[name].image}
-            alt={name === theme ? 'John Roderick' : ''}
-            data-theme={name}
-            data-active={name === theme}
-          />
-        </Fragment>
+        <img
+          key={name}
+          className="backdrop"
+          src={THEMES[name].image}
+          alt={name === theme ? 'John Roderick' : ''}
+          data-theme={name}
+          data-active={name === theme}
+        />
       ))}
       <div className="backdrop-scrim" />
       {page === 'speak' ? <Speak /> : page === 'compare' ? <Compare /> : <Chat />}
