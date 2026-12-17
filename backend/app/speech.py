@@ -17,6 +17,7 @@ import re
 import wave
 
 import httpx
+import logfire
 
 from app.config import TTS_TIMEOUT_S, TTS_URL
 
@@ -125,10 +126,25 @@ async def synthesize(
     try:
         async with httpx.AsyncClient(timeout=TTS_TIMEOUT_S) as client:
             for span in split_spans(spoken):
-                response = await client.post(
-                    f"{url}/speak", json={"text": span, **(extra or {})}
-                )
-                response.raise_for_status()
+                # One span per synthesizer call, carrying what the httpx span
+                # cannot: how long the text was, and how much of the wait was
+                # the service's own work. X-Synth-Seconds runs from before the
+                # GPU lock is taken, so it includes queueing behind other
+                # callers; the gap between it and this span is the network
+                # and the WAV transfer.
+                with logfire.span(
+                    "tts {chars} chars", chars=len(span), text=span, **(extra or {})
+                ) as call:
+                    response = await client.post(
+                        f"{url}/speak", json={"text": span, **(extra or {})}
+                    )
+                    synth = response.headers.get("x-synth-seconds")
+                    if synth is not None:
+                        call.set_attribute("synth_seconds", float(synth))
+                    if best_of := response.headers.get("x-best-of"):
+                        call.set_attribute("best_of", best_of)
+                    call.set_attribute("audio_bytes", len(response.content))
+                    response.raise_for_status()
                 chunks.append(response.content)
     except httpx.HTTPError as exc:
         raise SpeechUnavailable(f"{type(exc).__name__}: {exc}") from exc

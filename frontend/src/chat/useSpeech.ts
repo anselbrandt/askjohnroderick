@@ -1,31 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_URL } from '../api'
+import { SPOKEN_CHARS_PER_S, capFor, nextCut } from './segment'
 
 export type SpeechState = 'idle' | 'loading' | 'playing' | 'paused' | 'error'
 
 const MUTED_KEY = 'ajr.muted'
-
-// A sentence, plus whatever closing punctuation trails it. Splitting here is
-// what lets audio start before the reply is finished: the synthesizer needs a
-// whole clause, not a whole answer.
-//
-// The sentence has to be followed by whitespace that has actually arrived. A
-// delta can end on any character, so the end of the buffer is not the end of
-// a sentence: "in 1994." may be about to become "in 1994.¹" or "1994.5". The
-// last sentence of a reply has no whitespace after it; the final flush takes it.
-const SENTENCE = /[^.!?\n]+[.!?]+["')\]]*(?=\s)/
-
-// Even without punctuation, speak something eventually. A long unbroken run
-// would otherwise sit in the buffer until the reply ended, which is the
-// behaviour this replaces.
-const FLUSH_AT = 320
-
-// The first segment gets a floor the rest do not. Replies often open with
-// something like "Oh, Seattle in the nineties." -- about two seconds of
-// speech, while the sentence behind it takes longer than that to synthesize,
-// so starting on it buys a fast start and then a gap. A couple of sentences
-// is enough of a lead for synthesis to stay ahead of playback afterwards.
-const MIN_FIRST = 90
 
 // The footnote block. Everything from the first marker line onward is for the
 // eye only, so feeding stops there rather than sending it and relying on the
@@ -65,14 +44,17 @@ export function useSpeech() {
   const [error, setError] = useState<string | null>(null)
 
   const segments = useRef<Segment[]>([])
-  const buffer = useRef('')
-  const stopped = useRef(false) // feeding finished for this message
+  const buffer = useRef('') // text not yet handed to the synthesizer
+  const stopped = useRef(false) // no more text coming for this message
   const synthesizing = useRef(false)
   const playIndex = useRef(0)
   const audio = useRef<HTMLAudioElement | null>(null)
   const activeId = useRef<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const failure = useRef<string | null>(null) // why the last segment failed
+  // When the audio made so far should run out, by the clock (ms). An estimate
+  // from character counts; it sizes the next piece, nothing else.
+  const heardBy = useRef(0)
 
   const reset = useCallback(() => {
     abort.current?.abort()
@@ -86,6 +68,7 @@ export function useSpeech() {
     buffer.current = ''
     playIndex.current = 0
     failure.current = null
+    heardBy.current = 0
     setError(null)
     synthesizing.current = false
     stopped.current = false
@@ -106,8 +89,9 @@ export function useSpeech() {
       if (audio.current && !audio.current.paused) return
       const segment = segments.current[playIndex.current]
       if (!segment) {
-        // Caught up. Only finished once no more text is coming.
-        if (stopped.current) {
+        // Caught up. Only finished once no more text is coming and none is
+        // left waiting to be cut.
+        if (stopped.current && !buffer.current.trim()) {
           // One failed sentence is skipped quietly. Every sentence failing
           // means nothing was heard at all, and that has to be said, or the
           // button just flips back to play as if it had worked.
@@ -145,14 +129,27 @@ export function useSpeech() {
     step()
   }, [])
 
-  /** Synthesize queued segments in order, one at a time. */
+  /**
+   * Synthesize the reply in order, one piece at a time.
+   *
+   * Pieces are cut here, when the synthesizer is free, rather than as text
+   * arrives: the right size for the next piece depends on the one before it
+   * (see segment.ts), and cutting late lets more of a sentence arrive first.
+   */
   const pump = useCallback(async () => {
     if (synthesizing.current) return
     synthesizing.current = true
     try {
       for (;;) {
-        const next = segments.current.find((s) => !s.url && !s.failed)
-        if (!next) break
+        const first = segments.current.length === 0
+        const lead = first ? null : Math.max(0, heardBy.current - Date.now()) / 1000
+        const end = nextCut(buffer.current, capFor(lead), first, stopped.current)
+        if (!end) break
+        const text = buffer.current.slice(0, end).trim()
+        buffer.current = buffer.current.slice(end)
+        if (!text) continue
+        const next: Segment = { text, url: null, failed: false }
+        segments.current.push(next)
         const controller = new AbortController()
         abort.current = controller
         try {
@@ -172,6 +169,9 @@ export function useSpeech() {
             throw new Error(String(response.status))
           }
           next.url = URL.createObjectURL(await response.blob())
+          heardBy.current =
+            Math.max(heardBy.current, Date.now()) +
+            (next.text.length / SPOKEN_CHARS_PER_S) * 1000
         } catch {
           if (!controller.signal.aborted) {
             failure.current ??= 'Could not reach the voice.'
@@ -189,59 +189,15 @@ export function useSpeech() {
     }
   }, [advance])
 
-  const enqueue = useCallback(
-    (text: string) => {
-      const trimmed = text.trim()
-      if (!trimmed) return
-      segments.current.push({ text: trimmed, url: null, failed: false })
-      void pump()
-    },
-    [pump],
-  )
-
-  /** Take complete sentences out of the buffer and queue them. */
-  const drain = useCallback(
-    (flush: boolean) => {
-      for (;;) {
-        const cut = buffer.current.search(FOOTNOTE_START)
-        if (cut >= 0) {
-          // Footnotes reached: speak what came before and stop feeding.
-          enqueue(buffer.current.slice(0, cut))
-          buffer.current = ''
-          stopped.current = true
-          return
-        }
-        const match = buffer.current.match(SENTENCE)
-        if (match && match.index !== undefined) {
-          const end = match.index + match[0].length
-          if (
-            segments.current.length === 0 &&
-            end < MIN_FIRST &&
-            !flush &&
-            buffer.current.length < FLUSH_AT
-          ) {
-            break // hold the opener until there is enough of a lead
-          }
-          enqueue(buffer.current.slice(0, end))
-          buffer.current = buffer.current.slice(end)
-          continue
-        }
-        if (buffer.current.length >= FLUSH_AT) {
-          const space = buffer.current.lastIndexOf(' ', FLUSH_AT)
-          const end = space > 0 ? space : FLUSH_AT
-          enqueue(buffer.current.slice(0, end))
-          buffer.current = buffer.current.slice(end)
-          continue
-        }
-        break
-      }
-      if (flush) {
-        enqueue(buffer.current)
-        buffer.current = ''
-      }
-    },
-    [enqueue],
-  )
+  /** Drop the footnote block, if it has arrived, then let synthesis take what it can. */
+  const drain = useCallback(() => {
+    const cut = buffer.current.search(FOOTNOTE_START)
+    if (cut >= 0) {
+      buffer.current = buffer.current.slice(0, cut)
+      stopped.current = true
+    }
+    void pump()
+  }, [pump])
 
   /** Feed text as it streams. Safe to call on every delta. */
   const feed = useCallback(
@@ -254,7 +210,7 @@ export function useSpeech() {
         setState('loading')
       }
       buffer.current += delta
-      drain(false)
+      drain()
     },
     [muted, reset, drain],
   )
@@ -263,8 +219,8 @@ export function useSpeech() {
   const finish = useCallback(
     (id: string) => {
       if (muted || activeId.current !== id) return
-      drain(true)
       stopped.current = true
+      drain()
       advance()
     },
     [muted, drain, advance],
@@ -290,8 +246,8 @@ export function useSpeech() {
       setSpeakingId(id)
       setState('loading')
       buffer.current = text
-      drain(true)
       stopped.current = true
+      drain()
     },
     [reset, drain, advance],
   )

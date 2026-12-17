@@ -19,6 +19,13 @@ async def allowlisted(request: Request) -> None:
     if not ALLOWED_IPS:
         return
     if client_ip(request) not in ALLOWED_IPS:
+        # Which address was refused, so an allowlist miss (a VPN exiting over
+        # IPv6, a new ISP address) can be read off the log rather than guessed.
+        print(
+            f"allowlist: refused {client_ip(request) or '(no CF-Connecting-IP)'}"
+            f" for {request.method} {request.url.path}",
+            flush=True,
+        )
         raise HTTPException(
             status_code=403, detail="chat is not open to the public yet"
         )
